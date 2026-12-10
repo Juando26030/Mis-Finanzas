@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <meta name="theme-color" content="#0f5c4d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>Mis Finanzas</title>
 <meta name="claude:search" content="App de finanzas personales para el celular: anotas ingresos y gastos por categorías, defines un presupuesto mensual, repartes cada ingreso entre categorías tipo sobres y ves un resumen con gráficas de dona y barras, semáforos y frases sencillas. Interfaz grande con emojis, pestañas inferiores y botón flotante.">
 <style>
@@ -133,7 +136,7 @@ svg text{fill:var(--ink2);font-size:11px}
   <header>
     <div class="toprow">
       <div class="title" id="ttl">💚 Mis Finanzas</div>
-      <button class="iconbtn" id="gear" aria-label="Ajustes">⚙️</button>
+      <div style="display:flex;gap:8px"><button class="iconbtn" id="cloudBtn" aria-label="Cuenta">👤</button><button class="iconbtn" id="gear" aria-label="Ajustes">⚙️</button></div>
     </div>
     <div class="month" id="monthbar">
       <button id="prevM" aria-label="Mes anterior">‹</button>
@@ -159,6 +162,10 @@ svg text{fill:var(--ink2);font-size:11px}
 <script>
 (function(){
 'use strict';
+/* ====== CONFIGURACIÓN DE LA NUBE (Firebase) ======
+   Pega aquí el objeto firebaseConfig de tu proyecto. null = sin sincronización. */
+var FIREBASE_CONFIG = null;
+/* ================================================== */
 var KEY='misfinanzas_v1';
 var PALETTE=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'];
 var EMOJIS=['🏠','🍔','🛒','🚌','🚗','⛽','💡','📱','🌐','🎉','🎬','🍻','🏥','💊','📚','🎓','👕','💇','🐶','👶','🎁','✈️','🏋️','🐷','💳','🏦','📦','🧾','☕','🍕','🎮','🛠️','💼','💻','💰','📈','🤝','🏷️','❤️','⭐'];
@@ -168,7 +175,7 @@ var MON3=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic
 /* ---------- storage ---------- */
 var mem=null;
 function load(){try{var r=localStorage.getItem(KEY);if(r)return JSON.parse(r)}catch(e){}return mem}
-function save(){mem=S;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function save(){saveLocal();push()}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
 function today(){var d=new Date();return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())}
 function p2(n){return(n<10?'0':'')+n}
@@ -239,7 +246,7 @@ var sheetOpen=false;
 function openSheet(html,after){$('sheetBody').innerHTML=html;$('scrim').style.display='block';requestAnimationFrame(function(){$('sheet').classList.add('open')});$('sheet').scrollTop=0;sheetOpen=true;if(after)after($('sheetBody'))}
 function closeSheet(){$('sheet').classList.remove('open');$('scrim').style.display='none';sheetOpen=false}
 $('scrim').onclick=closeSheet;
-window.appBack=function(){if($('cBox').style.display==='block'){$('cBox').style.display='none';$('cScrim').style.display='none';return true}if(sheetOpen){closeSheet();return true}if(tab!=='home'){go('home');return true}return false};
+window.appBack=function(){if($('cBox').style.display==='block'){if(askMust)return true;$('cBox').style.display='none';$('cScrim').style.display='none';return true}if(sheetOpen){closeSheet();return true}if(tab!=='home'){go('home');return true}return false};
 
 function go(t){tab=t;document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.dataset.tab===t)});render();window.scrollTo(0,0)}
 document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){go(b.dataset.tab)}});
@@ -247,6 +254,7 @@ $('prevM').onclick=function(){curM=addMonth(curM,-1);render()};
 $('nextM').onclick=function(){curM=addMonth(curM,1);render()};
 $('gear').onclick=function(){tab='settings';document.querySelectorAll('nav button').forEach(function(b){b.classList.remove('on')});render()};
 $('fab').onclick=function(){askType()};
+$('cloudBtn').onclick=function(){openAccount()};
 
 function render(){
   $('mlabel').textContent=monthName(curM);
@@ -273,6 +281,7 @@ var ACT={
   go:function(t){go(t)},
   filter:function(f){txFilter=f;render()},
   donut:function(id,el){var d=el.dataset;$('dtip').innerHTML=d.tip;document.querySelectorAll('.dseg').forEach(function(s){s.style.opacity=s===el?1:.35})},
+  account:function(){openAccount()},
   bar:function(id,el){$('btip').innerHTML=el.dataset.tip;document.querySelectorAll('.bgrp').forEach(function(s){s.style.opacity=s===el?1:.4})}
 };
 
@@ -434,6 +443,7 @@ function niceStep(v){var p=Math.pow(10,Math.floor(Math.log10(v||1))),n=v/p;retur
 function vSettings(){
   var cur=['COP','USD','EUR','MXN','PEN','CLP','ARS'];
   var h='<div class="card"><div class="h2">⚙️ Ajustes</div><label class="f">Moneda</label><select class="inp" id="curSel">'+cur.map(function(c){return '<option'+(c===S.currency?' selected':'')+'>'+c+'</option>'}).join('')+'</select></div>';
+  h+='<div class="card"><div class="h2">👤 Cuenta y sincronización</div>'+(user?'<div class="small muted">Sesión iniciada como <b>'+esc(user.email||'')+'</b>. Tu información se ve igual en todos tus dispositivos.</div>':'<div class="small muted">Crea una cuenta o entra para ver la misma información en tu celular y tu computador.</div>')+'<button class="btn block primary" style="margin-top:10px" data-act="account">'+(user?'☁️ Ver mi cuenta':'🔐 Entrar o crear cuenta')+'</button></div>';
   h+='<div class="card"><div class="h2">🗂️ Mis categorías</div>';
   ['gasto','ingreso'].forEach(function(t){h+='<div class="small muted" style="margin-top:8px;font-weight:700">'+(t==='gasto'?'⬇️ De gasto':'⬆️ De ingreso')+'</div>';catsOf(t).forEach(function(c){h+='<div class="row" data-act="cat" data-id="'+c.id+'"><div class="bubble" style="background:'+c.color+'22">'+c.emoji+'</div><div class="grow"><b>'+esc(c.name)+'</b></div><span class="muted">›</span></div>'});h+='<button class="btn block" style="margin-top:6px" data-act="newcat" data-id="'+t+'">➕ Nueva categoría de '+t+'</button>'});
   h+='</div><div class="card"><div class="h2">💾 Copia de seguridad</div><div class="small muted">Tus datos viven solo en este teléfono. Guarda una copia de vez en cuando.</div>'+
@@ -448,13 +458,14 @@ function vSettings(){
     $('fImp').onchange=function(){var f=this.files[0];if(!f)return;var r=new FileReader();r.onload=function(){importData(r.result)};r.readAsText(f)};
     $('bPaste').onclick=function(){importData($('tImp').value)};
     $('bDemo').onclick=function(){var run=function(){demo();toast('Datos de ejemplo cargados');go('home')};if(S.tx.length)ask('Esto agregará movimientos de ejemplo a tus datos. ¿Seguir?','Sí, agregar',run);else run()};
-    $('bReset').onclick=function(){ask('¿Seguro? Se borrarán TODOS tus datos.','Sí, borrar todo',function(){S=defaults();S.onboarded=true;save();toast('Listo, todo borrado');go('home')})};
+    $('bReset').onclick=function(){ask(user?'¿Seguro? Se borrarán TODOS tus datos, también de la nube y de tus otros dispositivos.':'¿Seguro? Se borrarán TODOS tus datos.','Sí, borrar todo',function(){S=defaults();S.onboarded=true;save();toast('Listo, todo borrado');go('home')})};
   });
   return h;
 }
-function ask(t,yes,fn){$('cMsg').textContent=t;$('cYes').textContent=yes||'Sí';$('cBox').style.display='block';$('cScrim').style.display='block';
-  var close=function(){$('cBox').style.display='none';$('cScrim').style.display='none'};
-  $('cNo').onclick=close;$('cScrim').onclick=close;$('cYes').onclick=function(){close();fn()};}
+var askMust=false;
+function ask(t,yes,fn,noFn,noLabel){$('cMsg').textContent=t;$('cYes').textContent=yes||'Sí';$('cNo').textContent=noLabel||'Cancelar';$('cBox').style.display='block';$('cScrim').style.display='block';askMust=!!noFn;
+  var close=function(){$('cBox').style.display='none';$('cScrim').style.display='none';askMust=false};
+  $('cNo').onclick=function(){close();if(noFn)noFn()};$('cScrim').onclick=function(){if(!askMust)close()};$('cYes').onclick=function(){close();fn()};}
 function exportData(){
   var txt=JSON.stringify(S),name='mis-finanzas-'+today()+'.json';
   if(window.AndroidBridge&&AndroidBridge.share){AndroidBridge.share(name,txt);return}
@@ -598,7 +609,8 @@ function welcome(){
   '<div class="row"><span style="font-size:26px">3️⃣</span><div class="grow">Cuando te paguen, <b>🧺 reparte</b> ese dinero en tus categorías.</div></div>'+
   '<div class="row"><span style="font-size:26px">4️⃣</span><div class="grow">Mira <b>📊 Resumen</b> para entender cómo gastas.</div></div>'+
   '<label class="f">¿En qué moneda manejas tu dinero?</label><select class="inp" id="wCur"><option>COP</option><option>USD</option><option>EUR</option><option>MXN</option><option>PEN</option><option>CLP</option><option>ARS</option></select>'+
-  '<div class="btns" style="flex-direction:column"><button class="btn primary" id="wGo">🚀 Empezar</button><button class="btn" id="wDemo">✨ Ver con datos de ejemplo</button></div>',function(r){
+  '<div class="btns" style="flex-direction:column"><button class="btn primary" id="wGo">🚀 Empezar</button><button class="btn" id="wDemo">✨ Ver con datos de ejemplo</button>'+(FIREBASE_CONFIG||Cloud?'<button class="btn" id="wAcc">🔐 Ya tengo cuenta</button>':'')+'</div>',function(r){
+    if(r.querySelector('#wAcc'))r.querySelector('#wAcc').onclick=function(){openAccount()};
     r.querySelector('#wCur').value=S.currency;
     r.querySelector('#wGo').onclick=function(){S.currency=r.querySelector('#wCur').value;save();closeSheet();render()};
     r.querySelector('#wDemo').onclick=function(){S.currency=r.querySelector('#wCur').value;demo();closeSheet();render();toast('Puedes borrarlos en ⚙️ Ajustes')};
@@ -627,7 +639,254 @@ function demo(){
   S.onboarded=true;save();
 }
 
+/* =========================================================
+   CUENTAS Y SINCRONIZACIÓN (Firebase Auth + Firestore)
+   Datos locales primero; se sincroniza con fusión de 3 vías:
+   base = último estado confirmado por la nube.
+   ========================================================= */
+var SYNC_KEY='misfinanzas_sync_v1';
+function emptySync(){return {uid:null,email:null,base:{tx:{},meta:null},last:0}}
+var SY=(function(){try{var r=localStorage.getItem(SYNC_KEY);if(r){var o=JSON.parse(r);if(o&&o.base)return o}}catch(e){}return emptySync()})();
+function saveSync(){try{localStorage.setItem(SYNC_KEY,JSON.stringify(SY))}catch(e){}}
+function saveLocal(){mem=S;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+
+var Cloud=window.__MF_CLOUD__||null;     /* adaptador (Firebase real o simulado en pruebas) */
+var cloudInfo='off';                       /* off | loading | ready | unavailable | nocfg */
+var dirty=false,user=null,linking=false,listening=false,inflight=false,again=false,unsub=null,retryT=null;
+var first={meta:false,tx:false},remote={meta:null,metaPending:false,tx:null},fromCacheNow=false,lastErr='';
+
+function stable(o){
+  if(o===null||typeof o!=='object')return JSON.stringify(o===undefined?null:o);
+  if(Array.isArray(o))return '['+o.map(stable).join(',')+']';
+  return '{'+Object.keys(o).sort().map(function(k){return JSON.stringify(k)+':'+stable(o[k])}).join(',')+'}';
+}
+function txData(t){return {type:t.type,amount:+t.amount||0,catId:t.catId||'',date:t.date,note:t.note||'',ts:+t.ts||0}}
+function txSig(t){return stable(txData(t))}
+function cleanAlloc(a){var o={};for(var m in (a||{})){var x={},any=false;for(var k in a[m]){var v=+a[m][k]||0;if(v){x[k]=v;any=true}}if(any)o[m]=x}return o}
+function metaData(){return {currency:S.currency,cats:S.cats.map(function(c){return {id:c.id,type:c.type,emoji:c.emoji,name:c.name,color:c.color,budget:+c.budget||0}}),alloc:cleanAlloc(S.alloc)}}
+function stateSig(){return stable(metaData())+'|'+S.tx.map(txSig).sort().join('')}
+
+/* ---------- estado visible ---------- */
+function syncStatus(){
+  if(!user)return {e:'👤',t:SY.uid?'Sesión no iniciada':'Sin cuenta',k:'none'};
+  if(linking||!listening)return {e:'🔄',t:'Conectando…',k:'warn'};
+  if(lastErr)return {e:'⚠️',t:lastErr,k:'bad'};
+  if(dirty||!navigator.onLine||fromCacheNow)return {e:'📴',t:'Sin conexión: los cambios se subirán al volver',k:'warn'};
+  if(inflight)return {e:'⏳',t:'Guardando en la nube…',k:'warn'};
+  return {e:'☁️',t:'Todo sincronizado',k:'ok'};
+}
+function paintCloud(){var b=$('cloudBtn');if(!b)return;var s=syncStatus();b.textContent=s.e;b.title=s.t;b.setAttribute('aria-label','Cuenta: '+s.t);var st=$('accStatus');if(st)st.innerHTML='<span class="pill '+s.k+'">'+s.e+' '+esc(s.t)+'</span>'}
+
+/* ---------- subir cambios locales ---------- */
+function push(){
+  if(!user||!Cloud||linking||!listening)return paintCloud();
+  if(inflight){again=true;return}
+  var ops=[],cur={};
+  S.tx.forEach(function(t){var s=txSig(t);cur[t.id]=s;if(SY.base.tx[t.id]!==s)ops.push({k:'tx',id:t.id,d:txData(t)})});
+  for(var id in SY.base.tx)if(!(id in cur))ops.push({k:'tx',id:id,d:null});
+  var m=metaData();if(stable(m)!==SY.base.meta)ops.push({k:'meta',d:m});
+  if(!ops.length){dirty=false;return paintCloud()}
+  inflight=true;paintCloud();
+  var uidNow=user.uid;
+  Cloud.write(uidNow,ops).then(function(){
+    if(!user||user.uid!==uidNow)return;
+    ops.forEach(function(o){if(o.k==='meta')SY.base.meta=stable(o.d);else if(o.d)SY.base.tx[o.id]=stable(o.d);else delete SY.base.tx[o.id]});
+    SY.last=Date.now();lastErr='';saveSync();inflight=false;again=false;push();
+  },function(e){
+    inflight=false;dirty=true;
+    lastErr=/permission/i.test(String(e&&(e.code||e.message)))?'Sin permiso en la nube (revisa las reglas de Firestore)':'';
+    paintCloud();clearTimeout(retryT);retryT=setTimeout(push,15000);
+  });
+}
+
+/* ---------- recibir cambios de la nube ---------- */
+function applyMeta(r){if(!r)return;if(r.currency)S.currency=r.currency;if(r.cats&&r.cats.length)S.cats=r.cats.map(function(c){return {id:c.id,type:c.type,emoji:c.emoji,name:c.name,color:c.color,budget:+c.budget||0}});S.alloc=r.alloc||{}}
+function mergeMeta(){
+  var r=remote.meta,rs=r?stable(r):null,ls=stable(metaData()),b=SY.base.meta;
+  if(ls===b){applyMeta(r);if(!remote.metaPending)SY.base.meta=rs}
+  else if(rs===ls&&!remote.metaPending)SY.base.meta=rs;
+}
+function mergeTx(){
+  var local={},rem={},ids={},out=[];
+  S.tx.forEach(function(t){local[t.id]=t;ids[t.id]=1});
+  remote.tx.forEach(function(d){rem[d.id]=d;ids[d.id]=1});
+  for(var id in SY.base.tx)ids[id]=1;
+  Object.keys(ids).forEach(function(id){
+    var l=local[id],r=rem[id],b=SY.base.tx[id]||null,ls=l?txSig(l):null,rs=r?stable(r.data):null,pend=r&&r.pending;
+    if(ls===b){ /* sin cambios locales: manda la nube */
+      if(r)out.push(Object.assign({id:id},txData(r.data)));
+      if(!pend){if(rs)SY.base.tx[id]=rs;else delete SY.base.tx[id]}
+    }else{        /* cambio local pendiente: se conserva y se sube */
+      if(l)out.push(l);
+      if(rs===ls&&!pend){if(rs)SY.base.tx[id]=rs;else delete SY.base.tx[id]}
+    }
+  });
+  S.tx=out;
+}
+function onRemote(){
+  if(!first.meta||!first.tx)return;
+  if(linking)return link();
+  var before=stateSig();
+  mergeMeta();mergeTx();
+  saveLocal();saveSync();push();
+  if(stateSig()!==before&&tab!=='settings')render();
+  paintCloud();
+}
+function adoptRemote(){
+  if(remote.meta)applyMeta(remote.meta);
+  S.tx=remote.tx.map(function(d){return Object.assign({id:d.id},txData(d.data))});
+  SY.base={tx:{},meta:remote.meta?stable(remote.meta):null};
+  remote.tx.forEach(function(d){if(!d.pending)SY.base.tx[d.id]=stable(d.data)});
+}
+function finishLink(msg){
+  linking=false;SY.uid=user.uid;SY.email=user.email||'';S.onboarded=true;
+  saveLocal();saveSync();push();render();paintCloud();if(msg)toast(msg);
+}
+function link(){
+  if(linking==='asking')return;
+  var hasRemote=!!remote.meta||remote.tx.length>0;
+  if(!hasRemote){ /* cuenta nueva: se sube lo de este dispositivo */
+    SY.base={tx:{},meta:null};return finishLink('☁️ Tu información ya está en la nube');
+  }
+  var localTx=S.tx.slice(),localCats=S.cats.slice(),localAlloc=S.alloc;
+  if(!localTx.length){adoptRemote();return finishLink('☁️ Información cargada de tu cuenta')}
+  linking='asking';
+  ask('Este dispositivo tiene '+localTx.length+' movimiento(s) guardados sin cuenta. ¿Quieres agregarlos a tu cuenta?','Sí, agregarlos',function(){
+    adoptRemote();
+    var map={};
+    localCats.forEach(function(c){
+      var m=S.cats.filter(function(x){return x.type===c.type&&x.name.trim().toLowerCase()===c.name.trim().toLowerCase()})[0];
+      if(m)map[c.id]=m.id;else{S.cats.push(c);map[c.id]=c.id}
+    });
+    var have={};S.tx.forEach(function(t){have[t.id]=1});
+    localTx.forEach(function(t){if(!have[t.id]){var n=Object.assign({},t);n.catId=map[t.catId]||t.catId;S.tx.push(n)}});
+    for(var mo in localAlloc){S.alloc[mo]=S.alloc[mo]||{};for(var k in localAlloc[mo]){var id=map[k]||k;S.alloc[mo][id]=(S.alloc[mo][id]||0)+(+localAlloc[mo][k]||0)}}
+    finishLink('☁️ Datos unidos con tu cuenta');
+  },function(){adoptRemote();finishLink('☁️ Información cargada de tu cuenta')},'No, usar solo la cuenta');
+}
+function listen(uid){
+  stopListen();first={meta:false,tx:false};remote={meta:null,metaPending:false,tx:null};listening=false;
+  unsub=Cloud.subscribe(uid,function(meta,pending,fromCache){
+    if(fromCache&&!first.meta)return;
+    first.meta=true;remote.meta=meta;remote.metaPending=pending;fromCacheNow=fromCache;
+    if(first.tx)listening=true;onRemote();
+  },function(list,fromCache){
+    if(fromCache&&!first.tx)return;
+    first.tx=true;remote.tx=list;fromCacheNow=fromCache;
+    if(first.meta)listening=true;onRemote();
+  },function(e){lastErr=/permission/i.test(String(e&&(e.code||e.message)))?'Sin permiso en la nube (revisa las reglas de Firestore)':'Error de conexión con la nube';paintCloud()});
+}
+function stopListen(){if(unsub){try{unsub()}catch(e){}}unsub=null;listening=false}
+function onAuth(u){
+  user=u||null;lastErr='';
+  if(user){
+    if(SY.uid&&SY.uid!==user.uid){S=defaults();S.onboarded=true;SY=emptySync();saveLocal();saveSync();render()}
+    linking=SY.uid!==user.uid;
+    listen(user.uid);
+  }else{stopListen()}
+  paintCloud();
+}
+function initCloud(){
+  if(Cloud){cloudInfo='ready';Cloud.onAuth(onAuth);return}
+  if(!FIREBASE_CONFIG){cloudInfo='nocfg';paintCloud();return}
+  cloudInfo='loading';
+  var B='https://www.gstatic.com/firebasejs/10.14.1/';
+  Promise.all([import(B+'firebase-app.js'),import(B+'firebase-auth.js'),import(B+'firebase-firestore.js')]).then(function(mods){
+    var A=mods[0],Au=mods[1],F=mods[2];
+    var app=A.initializeApp(FIREBASE_CONFIG),auth=Au.getAuth(app),db=F.getFirestore(app);
+    Cloud={
+      onAuth:function(cb){Au.onAuthStateChanged(auth,cb)},
+      signIn:function(e,p){return Au.signInWithEmailAndPassword(auth,e,p)},
+      signUp:function(e,p){return Au.createUserWithEmailAndPassword(auth,e,p)},
+      reset:function(e){return Au.sendPasswordResetEmail(auth,e)},
+      signOut:function(){return Au.signOut(auth)},
+      subscribe:function(uid,onMeta,onTx,onErr){
+        var o={includeMetadataChanges:true};
+        var u1=F.onSnapshot(F.doc(db,'users',uid,'meta','state'),o,function(s){onMeta(s.exists()?s.data():null,s.metadata.hasPendingWrites,s.metadata.fromCache)},onErr);
+        var u2=F.onSnapshot(F.collection(db,'users',uid,'tx'),o,function(s){onTx(s.docs.map(function(d){return {id:d.id,data:d.data(),pending:d.metadata.hasPendingWrites}}),s.metadata.fromCache)},onErr);
+        return function(){u1();u2()};
+      },
+      write:function(uid,ops){
+        var chain=Promise.resolve();
+        for(var i=0;i<ops.length;i+=400)(function(part){chain=chain.then(function(){
+          var b=F.writeBatch(db);
+          part.forEach(function(o){var ref=o.k==='meta'?F.doc(db,'users',uid,'meta','state'):F.doc(db,'users',uid,'tx',o.id);if(o.d)b.set(ref,o.d);else b.delete(ref)});
+          return b.commit();
+        })})(ops.slice(i,i+400));
+        return chain;
+      }
+    };
+    cloudInfo='ready';Cloud.onAuth(onAuth);
+    if(sheetOpen&&$('accBox'))openAccount();
+  },function(){cloudInfo='unavailable';paintCloud();if(sheetOpen&&$('accBox'))openAccount()});
+}
+window.addEventListener('online',function(){lastErr='';push();paintCloud()});
+window.addEventListener('offline',paintCloud);
+
+/* ---------- pantalla de cuenta ---------- */
+var AUTH_ERR={
+  'auth/invalid-credential':'Correo o contraseña incorrectos.','auth/wrong-password':'Correo o contraseña incorrectos.','auth/user-not-found':'No existe una cuenta con ese correo.',
+  'auth/email-already-in-use':'Ya existe una cuenta con ese correo. Toca "Entrar".','auth/weak-password':'La contraseña debe tener al menos 6 caracteres.',
+  'auth/invalid-email':'Ese correo no es válido.','auth/missing-password':'Escribe tu contraseña.','auth/network-request-failed':'No hay conexión a internet.',
+  'auth/too-many-requests':'Demasiados intentos. Espera unos minutos.','auth/operation-not-allowed':'El inicio de sesión con correo no está activado en Firebase.'
+};
+function openAccount(){
+  var h='<div id="accBox"><h3>👤 Tu cuenta</h3>';
+  if(user){
+    h+='<div class="msg info"><span class="e">✉️</span><div><b>'+esc(user.email||'')+'</b><div class="small">Tu información se guarda en la nube y la ves igual en todos los dispositivos donde entres con este correo.</div></div></div>'+
+      '<div id="accStatus" style="margin:4px 0 8px"></div>'+(SY.last?'<div class="small muted">Última subida: '+new Date(SY.last).toLocaleString('es-CO')+'</div>':'')+
+      '<div class="btns"><button class="btn" id="accSync">🔄 Sincronizar ahora</button></div>'+
+      '<div class="btns"><button class="btn danger" id="accOut">🚪 Cerrar sesión</button></div>';
+  }else if(cloudInfo==='nocfg'){
+    h+='<div class="msg warn"><span class="e">🛠️</span><div>La sincronización todavía no está configurada en esta versión de la app.</div></div>';
+  }else if(cloudInfo==='loading'){
+    h+='<div class="empty"><div class="e">🔄</div>Conectando…</div>';
+  }else if(cloudInfo==='unavailable'){
+    h+='<div class="msg warn"><span class="e">📴</span><div>No hay conexión a internet para iniciar sesión. Tus datos siguen guardados en este dispositivo.</div></div><button class="btn block" id="accRetry">🔄 Reintentar</button>';
+  }else{
+    h+='<p class="muted" style="margin-top:0">Entra con tu correo para ver la misma información en tu celular y en tu computador.</p>'+
+      '<label class="f">Correo</label><input class="inp" id="aEmail" type="email" autocomplete="email" inputmode="email" placeholder="tucorreo@ejemplo.com" value="'+esc(SY.email||'')+'">'+
+      '<label class="f">Contraseña</label><div style="position:relative"><input class="inp" id="aPass" type="password" autocomplete="current-password" placeholder="Mínimo 6 caracteres" style="padding-right:56px"><button id="aEye" type="button" style="position:absolute;right:6px;top:6px;border:0;background:none;font-size:22px;padding:6px" aria-label="Mostrar contraseña">👁️</button></div>'+
+      '<div id="aErr" class="small" style="color:var(--bad);min-height:20px;margin-top:8px;font-weight:600"></div>'+
+      '<div class="btns" style="margin-top:4px"><button class="btn" id="aUp">✨ Crear cuenta</button><button class="btn primary" id="aIn">🔐 Entrar</button></div>'+
+      '<button class="btn block" id="aReset" style="margin-top:10px;background:none;color:var(--brand)">¿Olvidaste tu contraseña?</button>';
+  }
+  h+='</div>';
+  openSheet(h,function(r){
+    paintCloud();
+    var q=function(s){return r.querySelector(s)};
+    if(q('#accRetry'))q('#accRetry').onclick=function(){initCloud();openAccount()};
+    if(q('#accSync'))q('#accSync').onclick=function(){lastErr='';if(user)listen(user.uid);toast('Sincronizando…')};
+    if(q('#accOut'))q('#accOut').onclick=function(){
+      ask('¿Cerrar sesión? Tu información queda guardada en la nube y se borra de este dispositivo.','Sí, cerrar sesión',function(){
+        var c=Cloud;stopListen();user=null;SY=emptySync();S=defaults();S.onboarded=true;saveLocal();saveSync();
+        if(c)c.signOut();closeSheet();toast('Sesión cerrada');go('home');paintCloud();
+      });
+    };
+    if(!q('#aIn'))return;
+    var em=q('#aEmail'),pw=q('#aPass'),er=q('#aErr');
+    q('#aEye').onclick=function(){pw.type=pw.type==='password'?'text':'password'};
+    function busy(b,on,txt){b.disabled=on;b.dataset.t=b.dataset.t||b.textContent;b.textContent=on?txt:b.dataset.t}
+    function run(btn,fn,okMsg){
+      var e=em.value.trim(),p=pw.value;er.textContent='';
+      if(!e){er.textContent='Escribe tu correo.';em.focus();return}
+      if(fn!=='reset'&&p.length<6){er.textContent='La contraseña debe tener al menos 6 caracteres.';pw.focus();return}
+      SY.email=e;saveSync();busy(btn,true,'⏳ Un momento…');
+      var pr=fn==='reset'?Cloud.reset(e):fn==='up'?Cloud.signUp(e,p):Cloud.signIn(e,p);
+      pr.then(function(){busy(btn,false);if(fn==='reset'){er.style.color='var(--ok)';er.textContent='Te enviamos un correo para cambiar tu contraseña.'}else{closeSheet();toast(okMsg)}},
+        function(x){busy(btn,false);er.style.color='';er.textContent=AUTH_ERR[x&&x.code]||'No se pudo completar. Intenta de nuevo.'});
+    }
+    q('#aIn').onclick=function(){run(this,'in','¡Hola de nuevo! 👋')};
+    q('#aUp').onclick=function(){run(this,'up','¡Cuenta creada! 🎉')};
+    q('#aReset').onclick=function(){run(this,'reset')};
+    pw.onkeydown=function(ev){if(ev.key==='Enter')q('#aIn').click()};
+  });
+}
+
 render();
+paintCloud();
+initCloud();
+if('serviceWorker' in navigator&&location.protocol==='https:'&&!window.AndroidBridge&&location.hostname.indexOf('github.io')>-1){try{navigator.serviceWorker.register('sw.js').catch(function(){})}catch(e){}}
 })();
 </script>
 </body>

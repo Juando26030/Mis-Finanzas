@@ -1,6 +1,24 @@
 # 💚 Mis Finanzas (Android)
 
-App personal de finanzas: categorías, presupuesto estimado, ingresos, reparto del dinero por categorías, resumen y balances. Funciona sin internet y guarda los datos solo en el teléfono.
+App personal de finanzas: categorías, presupuesto estimado, ingresos, reparto del dinero por categorías, resumen y balances. Funciona sin internet y, si inicias sesión, sincroniza tu información entre el celular y el computador (Firebase).
+
+- **Celular:** APK en Releases.
+- **Computador:** https://juando26030.github.io/Mis-Finanzas/ → en Chrome o Edge, ícono de instalar en la barra de direcciones (o menú ⋮ → Instalar Mis Finanzas).
+
+## Nube (Firebase)
+La configuración va en `FIREBASE_CONFIG`, al inicio del script de `app/src/main/assets/index.html`. Reglas de Firestore:
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    match /users/{uid}/{doc=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
+```
+Cada usuario guarda `users/{uid}/meta/state` (moneda, categorías, repartos) y `users/{uid}/tx/{id}` (un documento por movimiento). La app funciona primero en local y fusiona cambios con la nube, también los hechos sin conexión.
 
 ## Obtener el APK
 

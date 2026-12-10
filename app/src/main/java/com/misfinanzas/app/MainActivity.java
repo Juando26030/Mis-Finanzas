@@ -142,6 +142,7 @@ public class MainActivity extends Activity {
         if (path.endsWith(".png")) return "image/png";
         if (path.endsWith(".svg")) return "image/svg+xml";
         if (path.endsWith(".json")) return "application/json";
+        if (path.endsWith(".webmanifest")) return "application/manifest+json";
         return "application/octet-stream";
     }
 
