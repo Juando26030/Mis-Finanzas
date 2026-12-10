@@ -4,6 +4,9 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.CancellationSignal;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -174,8 +177,68 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Puente para compartir la copia de seguridad (Drive, WhatsApp, correo, Archivos…). */
+    private void jsBio(boolean ok, String code) {
+        web.evaluateJavascript("window.__mfBio&&window.__mfBio(" + ok + ",'" + code + "')", null);
+    }
+
+    /** Puente para compartir la copia de seguridad y para el bloqueo con huella. */
     private class Bridge {
+        @JavascriptInterface
+        public boolean canBiometric() {
+            if (Build.VERSION.SDK_INT < 29) return false;
+            try {
+                BiometricManager bm = getSystemService(BiometricManager.class);
+                if (bm == null) return false;
+                int r;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    r = bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK
+                            | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                } else {
+                    r = bm.canAuthenticate();
+                }
+                return r == BiometricManager.BIOMETRIC_SUCCESS;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        @SuppressWarnings("deprecation")
+        public void authenticate() {
+            runOnUiThread(() -> {
+                if (Build.VERSION.SDK_INT < 29) { jsBio(false, "unsupported"); return; }
+                try {
+                    BiometricPrompt.Builder b = new BiometricPrompt.Builder(MainActivity.this)
+                            .setTitle("Mis Finanzas")
+                            .setSubtitle("Confirma que eres tú");
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK
+                                | BiometricManager.Authenticators.DEVICE_CREDENTIAL);
+                    } else {
+                        b.setDeviceCredentialAllowed(true);
+                    }
+                    BiometricPrompt prompt = b.build();
+                    prompt.authenticate(new CancellationSignal(), getMainExecutor(),
+                            new BiometricPrompt.AuthenticationCallback() {
+                                @Override
+                                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                                    jsBio(true, "ok");
+                                }
+
+                                @Override
+                                public void onAuthenticationError(int code, CharSequence msg) {
+                                    // 5 cancelado, 10 usuario canceló, 13 botón negativo
+                                    if (code == 5 || code == 10 || code == 13) jsBio(false, "cancel");
+                                    else if (code == 7 || code == 9) jsBio(false, "lockout");
+                                    else jsBio(false, "error");
+                                }
+                            });
+                } catch (Exception e) {
+                    jsBio(false, "error");
+                }
+            });
+        }
+
         @JavascriptInterface
         public void share(String name, String text) {
             runOnUiThread(() -> {
