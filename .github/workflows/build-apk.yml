@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   build:
@@ -41,3 +43,18 @@ jobs:
             --title "Mis Finanzas (última versión)" \
             --notes "Descarga MisFinanzas.apk desde el celular e instálalo." \
             --target "${GITHUB_SHA}"
+
+  web:
+    # Publica la versión web (instalable en el computador) en GitHub Pages.
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/src/main/assets
+      - id: deploy
+        uses: actions/deploy-pages@v4
